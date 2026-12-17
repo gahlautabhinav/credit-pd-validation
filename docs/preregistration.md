@@ -232,7 +232,8 @@ This is a simplified illustration of expected credit loss, **not** an IFRS 9 sta
 
 - **12-month PD.** PD12 = s × lifetime PD, using the recalibrated model.
   - s is the share of 2013 train defaults whose default month falls within 12 months of issue.
-  - Default month = months from `issue_d` to `last_pymnt_d`, plus 1. A defaulter with no `last_pymnt_d` gets month 1.
+  - Default month = months from `issue_d` to `last_pymnt_d`, plus 4. This is when the loan reaches 90 days past due: the first missed payment falls one month after the last payment, and 90 days past due comes about three months later. That matches the 90-days-past-due default point used in this ECL framing (IFRS 9's rebuttable presumption). A defaulter with no `last_pymnt_d` gets month 4.
+  - Sensitivity, reported with no target: s under the first-missed-payment convention (plus 1; month 1 when there is no `last_pymnt_d`). That convention moves defaults earlier and makes PD12 higher.
   - This is disclosed as an approximation, because LendingClub publishes no monthly delinquency history.
 - **EAD.** EAD = c × `funded_amnt`, where c is the mean over train Charged Off loans of (`funded_amnt` − `total_rec_prncp`) / `funded_amnt`.
 - **LGD.** Pooled over train Charged Off loans, EAD-weighted: LGD_i = 1 − (`recoveries` − `collection_recovery_fee`) / (`funded_amnt` − `total_rec_prncp`), clipped to [0, 1].
