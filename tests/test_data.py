@@ -1,0 +1,125 @@
+import csv
+from pathlib import Path
+
+import duckdb
+import pandas as pd
+import pytest
+
+from credit_pd import data as d
+
+def rp(path):
+    return duckdb.read_parquet(str(path)).df()
+
+
+HEADER = (Path(__file__).resolve().parents[1] / "data" / "columns.txt").read_text().split()
+
+
+def row(**kw):
+    base = {"term": " 36 months", "application_type": "Individual", "issue_d": "Mar-2013", "loan_status": "Fully Paid",
+            "earliest_cr_line": "Mar-2003", "emp_length": "3 years", "loan_amnt": "10000.0", "funded_amnt": "10000.0",
+            "int_rate": "11.5", "grade": "B", "sub_grade": "B3", "home_ownership": "RENT", "purpose": "credit_card",
+            "total_rec_prncp": "4000.0", "recoveries": "500.0", "collection_recovery_fee": "50.0", "last_pymnt_d": "Sep-2014"}
+    base.update(kw)
+    return [base.get(c, "") for c in HEADER]
+
+
+@pytest.fixture
+def built(tmp_path):
+    rows = [
+        row(id="good"),
+        row(id="co", loan_status="Charged Off"),
+        row(id="dflt", loan_status="Default"),
+        row(id="late31", loan_status="Late (31-120 days)"),
+        row(id="grace", loan_status="In Grace Period"),
+        row(id="cur", loan_status="Current"),
+        row(id="t60", term=" 60 months"),
+        row(id="joint", application_type="Joint App"),
+        row(id="policy", loan_status="Does not meet the credit policy. Status:Fully Paid"),
+        row(id="y2012", issue_d="Dec-2012"),
+        row(id="y2016", issue_d="Jan-2016"),
+        row(id="emp0", emp_length="< 1 year", issue_d="Jun-2014"),
+        row(id="emp10", emp_length="10+ years", issue_d="Jun-2015"),
+        row(id="empna", emp_length="", issue_d="Jun-2015"),
+        row(id="emp1", emp_length="1 year", issue_d="Jun-2015"),
+    ]
+    src = tmp_path / "loans.csv"
+    with open(src, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(HEADER)
+        w.writerows(rows)
+        w.writerow(["Total amount funded in policy code 1: 1"] + [""] * (len(HEADER) - 1))  # LC trailer row
+    counts = d.build(csv=src, out=tmp_path)
+    return tmp_path, counts
+
+
+def test_scope_label_and_censoring(built):
+    out, counts = built
+    train = rp(out / "train.parquet")
+    assert len(train) == 6  # 60-month, joint, policy, 2012, 2016 rows and the trailer are out of scope
+    by = dict(zip(train.loan_status, zip(train.bad, train.bad_sens)))
+    assert by["Fully Paid"] == (0, 0)
+    assert by["Charged Off"] == (1, 1) and by["Default"] == (1, 1)
+    assert pd.isna(by["Late (31-120 days)"][0]) and by["Late (31-120 days)"][1] == 1
+    assert all(pd.isna(by[s][0]) and pd.isna(by[s][1]) for s in ("In Grace Period", "Current"))
+    t = counts[counts.split == "train"].iloc[0]
+    assert (t.n_in_scope, t.n_excluded_nonterminal, t.n_labelled) == (6, 3, 3)
+
+
+def test_splits_by_issue_year(built):
+    out, _ = built
+    assert len(rp(out / "val.parquet")) == 1
+    assert len(rp(out / "test.parquet")) == 3
+    for name, year in d.SPLIT_YEARS.items():
+        assert (rp(out / f"{name}.parquet").issue_m.dt.year == year).all()
+
+
+def test_transformations(built):
+    out, _ = built
+    train, test = rp(out / "train.parquet"), rp(out / "test.parquet")
+    assert (train.earliest_cr_line__months == 120).all()
+    assert (train.emp_length == 3).all()
+    assert rp(out / "val.parquet").emp_length.tolist() == [0]
+    assert test.emp_length.isna().sum() == 1 and set(test.emp_length.dropna()) == {1.0, 10.0}
+    assert train.loan_amnt.dtype == "float32"
+
+
+def test_post_origination_fields_only_in_train(built):
+    out, _ = built
+    train = rp(out / "train.parquet")
+    assert {"total_rec_prncp", "recoveries", "collection_recovery_fee", "last_pymnt_m"} <= set(train.columns)
+    for name in ("val", "test"):
+        cols = set(rp(out / f"{name}.parquet").columns)
+        assert not cols & {"total_rec_prncp", "recoveries", "collection_recovery_fee", "last_pymnt_m", "last_pymnt_d"}
+
+
+def test_feature_matrix_is_gated(built):
+    out, _ = built
+    train = rp(out / "train.parquet")
+    X = d.feature_matrix(train)
+    assert list(X.columns) == list(d.FEATURES) and len(d.FEATURES) == 63
+    for leak in ("grade", "int_rate", "recoveries", "funded_amnt", "bad"):
+        with pytest.raises(ValueError):
+            d.feature_matrix(train, cols=list(d.FEATURES) + [leak])
+
+
+def test_test_split_read_is_logged(built, tmp_path):
+    out, _ = built
+    log = tmp_path / "test_runs.log"
+    with pytest.raises(PermissionError):
+        d.load_split("test", data=out, log=log)
+    assert not log.exists()
+    d.load_split("val", data=out, log=log)
+    assert not log.exists()
+    df = d.load_split("test", purpose="unit test", data=out, log=log)
+    assert len(df) == 3 and log.read_text().strip().endswith("| unit test")
+
+
+real = pytest.mark.skipif(not (d.DATA / "train.parquet").exists(), reason="needs data/*.parquet from scripts/build_data.py")
+
+
+@real
+def test_realised_n_matches_preregistration():
+    import duckdb
+    for name, n in d.PINNED_N.items():
+        got = duckdb.sql(f"SELECT count(bad) FROM '{(d.DATA / f'{name}.parquet').as_posix()}'").fetchone()[0]
+        assert got == n, name
