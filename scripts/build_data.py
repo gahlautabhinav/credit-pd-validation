@@ -2,12 +2,21 @@
 
 Outcome-blind: reports loans in scope, non-terminal exclusions and labelled n per issue month. No default rate.
 """
+import hashlib
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from credit_pd.data import PINNED_N, build  # noqa: E402
+from credit_pd.data import CSV, DATA, PINNED_N, SPLIT_YEARS, build  # noqa: E402
+
+h = hashlib.sha256()
+with open(CSV, "rb") as f:
+    for block in iter(lambda: f.read(1 << 20), b""):
+        h.update(block)
+pinned = (ROOT / "data/checksums.sha256").read_text().splitlines()
+if f"{h.hexdigest()}  {CSV.relative_to(ROOT).as_posix()}" not in pinned:
+    sys.exit(f"{CSV.name} does not match data/checksums.sha256 (preregistration §1)")
 
 counts = build()
 totals = counts.groupby("split", sort=False)[["n_in_scope", "n_excluded_nonterminal", "n_labelled"]].sum().reset_index()
@@ -22,5 +31,7 @@ out.write_text("\n".join([
 print(totals.to_string(index=False))
 bad = totals[totals.n_labelled != totals.pinned_n_labelled]
 if not bad.empty:
+    for name in SPLIT_YEARS:  # never leave splits that disagree with the preregistration where load_split can serve them
+        (DATA / f"{name}.parquet").unlink(missing_ok=True)
     sys.exit(f"realised n differs from preregistration §4:\n{bad.to_string(index=False)}")
 print("realised n matches preregistration")

@@ -44,15 +44,19 @@ def split_sql(csv: Path, year: int, train: bool) -> str:
         f"CASE WHEN loan_status IN {_q(SENS_BAD)} THEN 1 WHEN loan_status IN {_q(GOOD)} THEN 0 END::FLOAT AS bad_sens",
         *(f"CAST({c} AS FLOAT) AS {c}" for c in NUMERIC),
         *CATEGORICAL,
-        "CASE WHEN emp_length = '< 1 year' THEN 0 WHEN emp_length = '10+ years' THEN 10 "
-        r"ELSE CAST(regexp_extract(emp_length, '^(\d+) years?$', 1) AS FLOAT) END::FLOAT AS emp_length",
+        # anything other than '< 1 year', '1 year'..'9 years', '10+ years', 'n/a' or blank fails the CAST loudly
+        "CASE WHEN emp_length IS NULL OR emp_length = 'n/a' THEN NULL WHEN emp_length = '< 1 year' THEN 0 "
+        "WHEN emp_length = '10+ years' THEN 10 "
+        r"ELSE CAST(regexp_extract(emp_length, '^([1-9]) years?$', 1) AS FLOAT) END::FLOAT AS emp_length",
         f"datediff('month', strptime(earliest_cr_line, '%b-%Y')::DATE, {issue})::FLOAT AS earliest_cr_line__months",
         "grade", "sub_grade", "CAST(int_rate AS FLOAT) AS int_rate",
         "CAST(funded_amnt AS DOUBLE) AS funded_amnt",
     ]
-    if train:  # post-origination fields: LGD/EAD and 12-month-PD calibration on train defaulters only (§5, §12)
-        cols += [f"CAST({c} AS DOUBLE) AS {c}" for c in LGD_EAD_ONLY if c not in ("funded_amnt", "last_pymnt_d")]
-        cols += ["strptime(last_pymnt_d, '%b-%Y')::DATE AS last_pymnt_m"]
+    if train:  # post-origination fields: LGD/EAD and 12-month-PD calibration, train defaulters only (§5, §12)
+        bad = f"loan_status IN {_q(BAD)}"
+        cols += [f"CASE WHEN {bad} THEN CAST({c} AS DOUBLE) END AS {c}"
+                 for c in LGD_EAD_ONLY if c not in ("funded_amnt", "last_pymnt_d")]
+        cols += [f"CASE WHEN {bad} THEN strptime(last_pymnt_d, '%b-%Y')::DATE END AS last_pymnt_d__month"]
     return f"""
 SELECT {', '.join(cols)}
 FROM read_csv('{csv.as_posix()}', header=true, all_varchar=true)
@@ -69,6 +73,11 @@ def build(csv: Path = CSV, out: Path = DATA) -> pd.DataFrame:
     for name, year in SPLIT_YEARS.items():
         path = out / f"{name}.parquet"
         con.execute(f"COPY ({split_sql(csv, year, name == 'train')}) TO '{path.as_posix()}' (FORMAT parquet)")
+        unknown = con.sql(f"SELECT count(*) FROM '{path.as_posix()}' "
+                          f"WHERE loan_status NOT IN {_q(BAD + GOOD + NONTERMINAL)}").fetchone()[0]
+        if unknown:
+            path.unlink()
+            raise ValueError(f"{name}: {unknown} loans with a loan_status outside the preregistered lists")
         counts.append(con.sql(f"""
             SELECT '{name}' AS split, strftime(issue_m, '%Y-%m') AS issue_month, count(*) AS n_in_scope,
               count(*) FILTER (WHERE loan_status IN {_q(NONTERMINAL)}) AS n_excluded_nonterminal,
@@ -79,13 +88,16 @@ def build(csv: Path = CSV, out: Path = DATA) -> pd.DataFrame:
 
 def load_split(name: str, purpose: str | None = None, data: Path = DATA, log: Path = TEST_LOG) -> pd.DataFrame:
     """Load a split. The out-of-time test split needs a stated purpose and every read is logged (§13)."""
-    if name == "test":
-        if not purpose:
-            raise PermissionError("reading the out-of-time test split needs a purpose; it is logged in results/test_runs.log")
-        commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, cwd=ROOT).stdout.strip()
+    if name not in SPLIT_YEARS:  # exact names only: Windows paths ignore case, so "TEST" would bypass the gate
+        raise ValueError(f"unknown split {name!r}; use one of {list(SPLIT_YEARS)}")
+    if name == "test" and not purpose:
+        raise PermissionError("reading the out-of-time test split needs a purpose; it is logged in results/test_runs.log")
+    df = duckdb.read_parquet(str(data / f"{name}.parquet")).df()
+    if name == "test":  # logged only after a successful read; uncommitted code is marked -dirty
+        commit = subprocess.run(["git", "describe", "--always", "--dirty"], capture_output=True, text=True, cwd=ROOT).stdout.strip()
         with open(log, "a") as f:
             f.write(f"{dt.datetime.now(dt.timezone.utc):%Y-%m-%dT%H:%M:%SZ} | {commit or 'no-git'} | {purpose}\n")
-    return duckdb.read_parquet(str(data / f"{name}.parquet")).df()
+    return df
 
 
 def feature_matrix(df: pd.DataFrame, cols=FEATURES) -> pd.DataFrame:
