@@ -11,6 +11,10 @@ Probability-of-default models on Lending Club 36-month loans: a WoE logistic sco
 
 See `docs/preregistration.md` and `docs/data_card.md`. Results will be added once the single out-of-time test read is done; misses will be reported as misses.
 
+## Amendments to the pre-registration
+
+- A1 (2026-12-17): `funded_amnt` is kept on validation and test as the EAD base (§5 vs §12 clarification). No effect on results. See `docs/preregistration-amendments.md`.
+
 ## Reproduce
 
 ```bash
