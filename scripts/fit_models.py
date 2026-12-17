@@ -60,6 +60,8 @@ fmt = {"floatfmt": ".4f", "index": False}
     f"Recalibration intercepts fitted on validation (§8): scorecard {card['recal']:+.4f}, GBM {meta['recal']:+.4f}.", "",
     f"## Scorecard: {len(card['features'])} features "
     f"(intercept {card['intercept']:+.4f}; 600 points at 50:1 odds, PDO 20)", "", feat.to_markdown(**fmt), "",
+    "Points use the as-fitted logit (600 = 50:1 odds on the 2013 fit); the validation intercept shift moves "
+    "calibrated odds but not ranking (amendment A2).", "",
     "IV > 0.5 leakage review: " + (", ".join(card["leakage_review"]) or "none"), "",
     "### Dropped features", "", dropped.to_markdown(**fmt), "",
     "## LightGBM", "",

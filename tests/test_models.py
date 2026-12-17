@@ -118,3 +118,74 @@ def test_gbm_tune_logs_every_config_and_roundtrips(synth, tmp_path):
     gbm.save(booster, meta, tmp_path / "g.txt", tmp_path / "g.json")
     b2, m2 = gbm.load(tmp_path / "g.txt", tmp_path / "g.json")
     np.testing.assert_allclose(gbm.predict_pd(booster, meta, X[va]), gbm.predict_pd(b2, m2, X[va]))
+
+
+def _b(n, b, hi):
+    return {"n": n, "b": b, "hi": hi}
+
+
+def test_monotone_merge_picks_smallest_gap_among_violating_pairs():
+    # rates .10 .30 .28 .20 .40 (rising): violating pairs (1,2) gap .02 and (2,3) gap .08; (0,1) gap .20 is fine.
+    bins = [_b(1000, 100, 1), _b(1000, 300, 2), _b(1000, 280, 3), _b(1000, 200, 4), _b(1000, 400, math.inf)]
+    sc._enforce(bins, total=5000, direction=1)
+    assert [b["hi"] for b in bins] == [1, 4, math.inf]          # (1,2) merged first, then the new (1,2) pair
+    r = [b["b"] / b["n"] for b in bins]
+    assert r == sorted(r)
+
+
+def test_size_rule_merges_into_closer_neighbour():
+    # middle bin too small (n=100 < 5% of 10,000): neighbours at .10 and .30, its own rate .28 -> merge right.
+    bins = [_b(4000, 400, 1), _b(100, 28, 2), _b(5900, 1770, math.inf)]
+    sc._enforce(bins, total=10_000, direction=1)
+    assert [b["hi"] for b in bins] == [1, math.inf] and bins[1]["n"] == 6000
+
+
+def test_missing_merges_into_closest_rate_bin():
+    bins = [_b(5000, 500, 1), _b(5000, 1500, math.inf)]        # rates .10 and .30
+    i, own = sc._place_missing(bins, n_m=50, b_m=14, total=10_050, own_bin={"hi": None})  # rate .28, too small
+    assert (i, own) == (1, False) and bins[1]["n"] == 5050
+    i, own = sc._place_missing(bins, n_m=0, b_m=0, total=10_050, own_bin={"hi": None})
+    assert (i, own) == (1, False)                                # none in train: largest bin
+
+
+def test_numeric_missing_unseen_in_train_and_empty_top_bin():
+    rng = np.random.default_rng(3)
+    x = pd.Series(np.minimum(rng.uniform(0, 120, 20_000), 100.0))  # capped at 100: no value above the last edge
+    y = pd.Series((rng.uniform(size=x.size) < 0.05 + 0.002 * x).astype(int))
+    s = sc.bin_numeric(x, y)
+    assert all(b["hi"] is not None for b in s["bins"])
+    w = sc.woe_transform(s, pd.Series([np.nan, 100.0, 1e9]))
+    assert w[0] == s["bins"][s["missing_to"]]["woe"]           # unseen missing -> largest bin
+    assert w[1] == w[2] == s["bins"][-1]["woe"]                 # above every edge -> top bin
+
+
+def test_own_missing_bin_counts_toward_two_bins():
+    rng = np.random.default_rng(4)
+    n = 10_000
+    x = pd.Series(np.where(rng.uniform(size=n) < 0.5, np.nan, 1.0))  # one value plus 50% missing
+    y = pd.Series((rng.uniform(size=n) < np.where(x.isna(), 0.2, 0.1)).astype(int))
+    s = sc.bin_numeric(x, y)
+    assert s is not None and len(s["bins"]) == 2 and s["bins"][s["missing_to"]]["hi"] is None
+
+
+def test_categorical_missing_follows_missing_rule():
+    rng = np.random.default_rng(5)
+    n = 20_000
+    x = pd.Series(rng.choice(["A", "B", "C"], size=n), dtype=object)
+    x[rng.uniform(size=n) < 0.10] = None                         # 10% missing, riskier
+    y = pd.Series((rng.uniform(size=n) < np.where(x.isna(), 0.3, 0.1)).astype(int))
+    s = sc.bin_categorical(x, y)
+    own = [b for b in s["bins"] if b["levels"] == [sc.MISSING]]
+    assert len(own) == 1 and sc.woe_transform(s, pd.Series([None]))[0] == own[0]["woe"]
+    x2 = x.copy()
+    x2[x2.isna()] = "A"
+    x2[:30] = None                                               # 0.15% missing -> merged, not its own bin
+    s2 = sc.bin_categorical(x2, y)
+    assert not any(b["levels"] == [sc.MISSING] for b in s2["bins"])
+    assert sum(sc.MISSING in b["levels"] for b in s2["bins"]) == 1
+
+
+def test_neg_inf_roundtrip(tmp_path):
+    m = {"bins": {"f": {"bins": [{"hi": -math.inf}, {"hi": math.inf}]}}}
+    sc.save(m, tmp_path / "m.json")
+    assert [b["hi"] for b in sc.load(tmp_path / "m.json")["bins"]["f"]["bins"]] == [-math.inf, math.inf]

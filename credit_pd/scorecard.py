@@ -63,6 +63,26 @@ def _enforce(bins, total, direction):
     return bins
 
 
+def _place_missing(bins, n_m, b_m, total, own_bin):
+    """§6 missing rule, numeric and categorical alike. Returns (bin index for missing values, own bin?).
+
+    Own bin if missing holds >= 1% of train and >= 100 bads; else merged into the bin with the closest bad rate.
+    With no missing value in train, a missing value at scoring time goes to the largest bin.
+    """
+    if n_m >= MISSING_SHARE * total and b_m >= MIN_BADS:
+        bins.append({**own_bin, "n": n_m, "b": b_m})
+        return len(bins) - 1, True
+    if not n_m:
+        return max(range(len(bins)), key=lambda i: bins[i]["n"]), False
+    r_m = _rate(n_m, b_m)
+    i = min(range(len(bins)), key=lambda i: abs(_rate(bins[i]["n"], bins[i]["b"]) - r_m))
+    bins[i]["n"] += n_m
+    bins[i]["b"] += b_m
+    if "levels" in bins[i]:
+        bins[i]["levels"].append(MISSING)
+    return i, False
+
+
 def _woe(bins, G, B):
     for x in bins:
         g = x["n"] - x["b"]
@@ -83,19 +103,10 @@ def bin_numeric(x: pd.Series, y: pd.Series) -> dict | None:
     rho = spearmanr(xv, yv).statistic if len(set(xv)) > 1 else 0.0
     direction = -1 if rho < 0 else 1
     bins = _enforce(bins, total, direction)
-    n_m, b_m = int(miss.sum()), int(y[miss].sum())
-    own = n_m >= MISSING_SHARE * total and b_m >= MIN_BADS
-    if own:
-        bins.append({"hi": None, "n": n_m, "b": b_m})
-        missing_to = len(bins) - 1
-    elif n_m:
-        r_m = _rate(n_m, b_m)
-        missing_to = min(range(len(bins)), key=lambda i: abs(_rate(bins[i]["n"], bins[i]["b"]) - r_m))
-        bins[missing_to]["n"] += n_m
-        bins[missing_to]["b"] += b_m
-    else:  # no missing in train: an unseen missing value goes to the largest bin
-        missing_to = max(range(len(bins)), key=lambda i: bins[i]["n"])
-    if len(bins) - own < 2:
+    if not bins:
+        return None
+    missing_to, _ = _place_missing(bins, int(miss.sum()), int(y[miss].sum()), total, {"hi": None})
+    if len(bins) < 2:  # an own missing bin counts as a bin
         return None
     _woe(bins, G, B)
     return {"kind": "numeric", "direction": direction, "bins": bins, "missing_to": missing_to,
@@ -105,23 +116,27 @@ def bin_numeric(x: pd.Series, y: pd.Series) -> dict | None:
 def bin_categorical(x: pd.Series, y: pd.Series) -> dict | None:
     total, B = len(y), int(y.sum())
     G = total - B
-    lev = x.astype(object).where(x.notna(), MISSING).astype(str)
+    miss = x.isna().to_numpy()
+    lev = x[~miss].astype(str)
     counts = lev.value_counts()
     rare = set(counts[counts < RARE_LEVEL * total].index)
     lev = lev.where(~lev.isin(rare), OTHER)
-    grp = pd.DataFrame({"l": lev, "y": y.to_numpy()}).groupby("l")["y"].agg(["size", "sum"])
+    grp = pd.DataFrame({"l": lev.to_numpy(), "y": y.to_numpy()[~miss]}).groupby("l")["y"].agg(["size", "sum"])
     bins = [{"levels": [k], "n": int(r["size"]), "b": int(r["sum"])} for k, r in grp.iterrows()]
+    if not bins:
+        return None
     while True:  # order by bad rate (so monotone by construction), then enforce size
         bins.sort(key=lambda x: _rate(x["n"], x["b"]))
         before = len(bins)
         bins = _enforce(bins, total, 1)
         if len(bins) == before:
             break
+    largest = max(range(len(bins)), key=lambda i: bins[i]["n"])
+    unseen_to = next((i for i, b in enumerate(bins) if OTHER in b["levels"]), largest)
+    _place_missing(bins, int(miss.sum()), int(y.to_numpy()[miss].sum()), total, {"levels": [MISSING]})
     if len(bins) < 2:
         return None
     _woe(bins, G, B)
-    largest = max(range(len(bins)), key=lambda i: bins[i]["n"])
-    unseen_to = next((i for i, b in enumerate(bins) if OTHER in b["levels"]), largest)
     return {"kind": "categorical", "bins": bins, "rare": sorted(rare), "unseen_to": unseen_to,
             "iv": sum(b["iv"] for b in bins)}
 
@@ -161,11 +176,14 @@ def fit(X: pd.DataFrame, y: pd.Series, categorical) -> dict:
     for c in sorted(specs, key=lambda c: -specs[c]["iv"]):
         hit = next((k for k in keep if corr.loc[c, k] > CORR_MAX), None)
         if hit:
-            dropped[c] = f"|spearman| {corr.loc[c, hit]:.3f} > {CORR_MAX} with {hit} (higher IV)"
+            why = "higher IV" if specs[hit]["iv"] > specs[c]["iv"] else "equal IV, earlier column kept"
+            dropped[c] = f"|spearman| {corr.loc[c, hit]:.3f} > {CORR_MAX} with {hit} ({why})"
         else:
             keep.append(c)
     while True:
-        res = sm.Logit(y, sm.add_constant(W[keep])).fit(disp=0)
+        res = sm.Logit(y, sm.add_constant(W[keep])).fit(disp=0, maxiter=200)
+        if not res.mle_retvals["converged"]:
+            raise RuntimeError(f"logit did not converge with {len(keep)} features")
         coef, p = res.params.drop("const"), res.pvalues.drop("const")
         wrong = coef[coef > 0].index
         if len(wrong):
@@ -221,7 +239,7 @@ def fit_intercept_shift(z: np.ndarray, y: np.ndarray) -> float:
 def save(model: dict, path) -> None:
     def clean(o):
         if isinstance(o, float) and math.isinf(o):
-            return "inf"
+            return "inf" if o > 0 else "-inf"
         if isinstance(o, dict):
             return {k: clean(v) for k, v in o.items()}
         if isinstance(o, list):
@@ -235,6 +253,6 @@ def load(path) -> dict:
     m = json.loads(path.read_text())
     for spec in m["bins"].values():
         for b in spec["bins"]:
-            if b.get("hi") == "inf":
-                b["hi"] = math.inf
+            if b.get("hi") in ("inf", "-inf"):
+                b["hi"] = float(b["hi"])
     return m

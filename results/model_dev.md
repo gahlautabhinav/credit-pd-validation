@@ -34,59 +34,61 @@ Recalibration intercepts fitted on validation (§8): scorecard +0.0685, GBM +0.0
 | num_rev_tl_bal_gt_0   | 0.0220 | -0.4395 |    0.0000 |      8 |
 | purpose               | 0.0216 | -0.8781 |    0.0000 |      4 |
 
+Points use the as-fitted logit (600 = 50:1 odds on the 2013 fit); the validation intercept shift moves calibrated odds but not ranking (amendment A2).
+
 IV > 0.5 leakage review: none
 
 ### Dropped features
 
-| feature                        |       iv | reason                                                        |
-|:-------------------------------|---------:|:--------------------------------------------------------------|
-| acc_now_delinq                 | nan      | fewer than 2 bins after merging                               |
-| avg_cur_bal                    |   0.0721 | |spearman| 0.891 > 0.7 with tot_hi_cred_lim (higher IV)       |
-| bc_util                        |   0.0314 | |spearman| 0.785 > 0.7 with bc_open_to_buy (higher IV)        |
-| chargeoff_within_12_mths       | nan      | fewer than 2 bins after merging                               |
-| collections_12_mths_ex_med     | nan      | fewer than 2 bins after merging                               |
-| delinq_2yrs                    |   0.0000 | IV 0.0000 < 0.02                                              |
-| delinq_amnt                    | nan      | fewer than 2 bins after merging                               |
-| earliest_cr_line__months       |   0.0237 | |spearman| 0.890 > 0.7 with mo_sin_old_rev_tl_op (higher IV)  |
-| emp_length                     |   0.0156 | IV 0.0156 < 0.02                                              |
-| fico_range_high                |   0.1254 | |spearman| 1.000 > 0.7 with fico_range_low (higher IV)        |
-| initial_list_status            |   0.0010 | IV 0.0010 < 0.02                                              |
-| inq_last_6mths                 |   0.0277 | |spearman| 0.856 > 0.7 with mths_since_recent_inq (higher IV) |
-| loan_amnt                      |   0.0123 | IV 0.0123 < 0.02                                              |
-| mo_sin_rcnt_rev_tl_op          |   0.0385 | wrong sign (coef +0.115)                                      |
-| mo_sin_rcnt_tl                 |   0.0395 | |spearman| 0.712 > 0.7 with num_tl_op_past_12m (higher IV)    |
-| mort_acc                       |   0.0478 | wrong sign (coef +0.034)                                      |
-| mths_since_last_delinq         |   0.0009 | IV 0.0009 < 0.02                                              |
-| mths_since_last_major_derog    |   0.0017 | IV 0.0017 < 0.02                                              |
-| mths_since_last_record         | nan      | fewer than 2 bins after merging                               |
-| mths_since_recent_bc_dlq       |   0.0002 | IV 0.0002 < 0.02                                              |
-| mths_since_recent_revol_delinq | nan      | fewer than 2 bins after merging                               |
-| num_accts_ever_120_pd          |   0.0003 | IV 0.0003 < 0.02                                              |
-| num_actv_bc_tl                 |   0.0061 | IV 0.0061 < 0.02                                              |
-| num_actv_rev_tl                |   0.0218 | |spearman| 0.998 > 0.7 with num_rev_tl_bal_gt_0 (higher IV)   |
-| num_bc_sats                    |   0.0007 | IV 0.0007 < 0.02                                              |
-| num_bc_tl                      |   0.0046 | IV 0.0046 < 0.02                                              |
-| num_il_tl                      |   0.0125 | IV 0.0125 < 0.02                                              |
-| num_op_rev_tl                  |   0.0036 | IV 0.0036 < 0.02                                              |
-| num_rev_accts                  |   0.0016 | IV 0.0016 < 0.02                                              |
-| num_sats                       |   0.0001 | IV 0.0001 < 0.02                                              |
-| num_tl_120dpd_2m               | nan      | fewer than 2 bins after merging                               |
-| num_tl_30dpd                   | nan      | fewer than 2 bins after merging                               |
-| num_tl_90g_dpd_24m             | nan      | fewer than 2 bins after merging                               |
-| open_acc                       |   0.0001 | IV 0.0001 < 0.02                                              |
-| pct_tl_nvr_dlq                 |   0.0008 | IV 0.0008 < 0.02                                              |
-| pub_rec                        | nan      | fewer than 2 bins after merging                               |
-| pub_rec_bankruptcies           |   0.0001 | IV 0.0001 < 0.02                                              |
-| revol_bal                      |   0.0174 | IV 0.0174 < 0.02                                              |
-| tax_liens                      | nan      | fewer than 2 bins after merging                               |
-| tot_coll_amt                   |   0.0008 | IV 0.0008 < 0.02                                              |
-| tot_cur_bal                    |   0.0664 | |spearman| 0.959 > 0.7 with tot_hi_cred_lim (higher IV)       |
-| total_acc                      |   0.0145 | IV 0.0145 < 0.02                                              |
-| total_bal_ex_mort              |   0.0133 | IV 0.0133 < 0.02                                              |
-| total_bc_limit                 |   0.0662 | |spearman| 0.741 > 0.7 with bc_open_to_buy (higher IV)        |
-| total_il_high_credit_limit     |   0.0117 | IV 0.0117 < 0.02                                              |
-| total_rev_hi_lim               |   0.0560 | wrong sign (coef +0.114)                                      |
-| verification_status            |   0.0015 | IV 0.0015 < 0.02                                              |
+| feature                        |       iv | reason                                                                     |
+|:-------------------------------|---------:|:---------------------------------------------------------------------------|
+| acc_now_delinq                 | nan      | fewer than 2 bins after merging                                            |
+| avg_cur_bal                    |   0.0721 | |spearman| 0.891 > 0.7 with tot_hi_cred_lim (higher IV)                    |
+| bc_util                        |   0.0314 | |spearman| 0.785 > 0.7 with bc_open_to_buy (higher IV)                     |
+| chargeoff_within_12_mths       | nan      | fewer than 2 bins after merging                                            |
+| collections_12_mths_ex_med     | nan      | fewer than 2 bins after merging                                            |
+| delinq_2yrs                    |   0.0000 | IV 0.0000 < 0.02                                                           |
+| delinq_amnt                    | nan      | fewer than 2 bins after merging                                            |
+| earliest_cr_line__months       |   0.0237 | |spearman| 0.890 > 0.7 with mo_sin_old_rev_tl_op (higher IV)               |
+| emp_length                     |   0.0156 | IV 0.0156 < 0.02                                                           |
+| fico_range_high                |   0.1254 | |spearman| 1.000 > 0.7 with fico_range_low (equal IV, earlier column kept) |
+| initial_list_status            |   0.0010 | IV 0.0010 < 0.02                                                           |
+| inq_last_6mths                 |   0.0277 | |spearman| 0.856 > 0.7 with mths_since_recent_inq (higher IV)              |
+| loan_amnt                      |   0.0123 | IV 0.0123 < 0.02                                                           |
+| mo_sin_rcnt_rev_tl_op          |   0.0385 | wrong sign (coef +0.115)                                                   |
+| mo_sin_rcnt_tl                 |   0.0395 | |spearman| 0.712 > 0.7 with num_tl_op_past_12m (higher IV)                 |
+| mort_acc                       |   0.0478 | wrong sign (coef +0.034)                                                   |
+| mths_since_last_delinq         |   0.0009 | IV 0.0009 < 0.02                                                           |
+| mths_since_last_major_derog    |   0.0017 | IV 0.0017 < 0.02                                                           |
+| mths_since_last_record         |   0.0000 | IV 0.0000 < 0.02                                                           |
+| mths_since_recent_bc_dlq       |   0.0002 | IV 0.0002 < 0.02                                                           |
+| mths_since_recent_revol_delinq |   0.0002 | IV 0.0002 < 0.02                                                           |
+| num_accts_ever_120_pd          |   0.0003 | IV 0.0003 < 0.02                                                           |
+| num_actv_bc_tl                 |   0.0061 | IV 0.0061 < 0.02                                                           |
+| num_actv_rev_tl                |   0.0218 | |spearman| 0.998 > 0.7 with num_rev_tl_bal_gt_0 (higher IV)                |
+| num_bc_sats                    |   0.0007 | IV 0.0007 < 0.02                                                           |
+| num_bc_tl                      |   0.0046 | IV 0.0046 < 0.02                                                           |
+| num_il_tl                      |   0.0125 | IV 0.0125 < 0.02                                                           |
+| num_op_rev_tl                  |   0.0036 | IV 0.0036 < 0.02                                                           |
+| num_rev_accts                  |   0.0016 | IV 0.0016 < 0.02                                                           |
+| num_sats                       |   0.0001 | IV 0.0001 < 0.02                                                           |
+| num_tl_120dpd_2m               | nan      | fewer than 2 bins after merging                                            |
+| num_tl_30dpd                   | nan      | fewer than 2 bins after merging                                            |
+| num_tl_90g_dpd_24m             | nan      | fewer than 2 bins after merging                                            |
+| open_acc                       |   0.0001 | IV 0.0001 < 0.02                                                           |
+| pct_tl_nvr_dlq                 |   0.0008 | IV 0.0008 < 0.02                                                           |
+| pub_rec                        | nan      | fewer than 2 bins after merging                                            |
+| pub_rec_bankruptcies           |   0.0001 | IV 0.0001 < 0.02                                                           |
+| revol_bal                      |   0.0174 | IV 0.0174 < 0.02                                                           |
+| tax_liens                      | nan      | fewer than 2 bins after merging                                            |
+| tot_coll_amt                   |   0.0008 | IV 0.0008 < 0.02                                                           |
+| tot_cur_bal                    |   0.0664 | |spearman| 0.959 > 0.7 with tot_hi_cred_lim (higher IV)                    |
+| total_acc                      |   0.0145 | IV 0.0145 < 0.02                                                           |
+| total_bal_ex_mort              |   0.0133 | IV 0.0133 < 0.02                                                           |
+| total_bc_limit                 |   0.0662 | |spearman| 0.741 > 0.7 with bc_open_to_buy (higher IV)                     |
+| total_il_high_credit_limit     |   0.0117 | IV 0.0117 < 0.02                                                           |
+| total_rev_hi_lim               |   0.0560 | wrong sign (coef +0.114)                                                   |
+| verification_status            |   0.0015 | IV 0.0015 < 0.02                                                           |
 
 ## LightGBM
 
