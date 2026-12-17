@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "credit_pd"
+version = "0.1.0"
+description = "Lending Club PD scorecard and LightGBM with a bank-style validation suite"
+requires-python = ">=3.10"
+dependencies = [
+    "duckdb==1.5.6", "pandas==2.3.3", "numpy==2.2.6", "scipy==1.15.3", "scikit-learn==1.7.2",
+    "lightgbm==4.7.0", "statsmodels==0.15.0", "matplotlib==3.10.9", "tabulate",
+]
+
+[project.optional-dependencies]
+dev = ["pytest==9.2.0"]
+
+[tool.setuptools]
+packages = ["credit_pd"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

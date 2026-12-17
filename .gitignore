@@ -1,0 +1,16 @@
+# internal, never commit
+CLAUDE.md
+CLAUDE.local.md
+HANDOFF.md
+docs/PLAN.md
+.claude/
+
+# data and environments
+data/raw/
+data/*.duckdb
+data/*.parquet
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
