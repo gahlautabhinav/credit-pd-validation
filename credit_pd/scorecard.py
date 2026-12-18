@@ -141,17 +141,20 @@ def bin_categorical(x: pd.Series, y: pd.Series) -> dict | None:
             "iv": sum(b["iv"] for b in bins)}
 
 
-def woe_transform(spec: dict, x: pd.Series) -> np.ndarray:
-    woe = np.array([b["woe"] for b in spec["bins"]])
+def bin_index(spec: dict, x: pd.Series) -> np.ndarray:
+    """Index of the frozen bin each value falls in (numeric: edges; categorical: levels; missing/unseen per A2)."""
     if spec["kind"] == "numeric":
         his = [b["hi"] for b in spec["bins"] if b["hi"] is not None]
         idx = np.searchsorted(np.array(his[:-1], float), x.to_numpy(float), side="left")
-        idx = np.where(x.isna().to_numpy(), spec["missing_to"], idx)
-        return woe[idx]
+        return np.where(x.isna().to_numpy(), spec["missing_to"], idx)
     where = {lvl: i for i, b in enumerate(spec["bins"]) for lvl in b["levels"]}
     lev = x.astype(object).where(x.notna(), MISSING).astype(str)
     lev = lev.where(~lev.isin(spec["rare"]), OTHER)
-    return woe[lev.map(where).fillna(spec["unseen_to"]).astype(int).to_numpy()]
+    return lev.map(where).fillna(spec["unseen_to"]).astype(int).to_numpy()
+
+
+def woe_transform(spec: dict, x: pd.Series) -> np.ndarray:
+    return np.array([b["woe"] for b in spec["bins"]])[bin_index(spec, x)]
 
 
 def fit(X: pd.DataFrame, y: pd.Series, categorical) -> dict:
