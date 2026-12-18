@@ -110,7 +110,7 @@ py -3.10 -m venv .venv
 .venv/Scripts/python -m pytest                  # CI runs this without data/; data tests are skipped
 ```
 
-`scripts/test_read.py --split test` has already been run, once. Running it again is refused unless it is labelled `--post-hoc`, and any such run is logged.
+`scripts/test_read.py --split test` has already been run, once. Running it again is refused unless it is labelled `--post-hoc`, and any such run is logged. A local data test counts test-split rows (no outcomes) to confirm n; it is not a test read.
 
 ## AI assistance
 

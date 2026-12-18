@@ -148,9 +148,11 @@ real = pytest.mark.skipif(not (d.DATA / "train.parquet").exists(), reason="needs
 
 @real
 def test_realised_n_matches_preregistration():
-    """Outcome-blind: counts labelled loans, never the label values."""
+    """Outcome-blind: rows minus non-terminal statuses. Never reads the label columns, so it is not a test read."""
+    nonterminal = ", ".join(f"'{x}'" for x in d.NONTERMINAL)
     for name, n in d.PINNED_N.items():
-        got = duckdb.sql(f"SELECT count(bad) FROM '{(d.DATA / f'{name}.parquet').as_posix()}'").fetchone()[0]
+        got = duckdb.sql(f"SELECT count(*) FILTER (WHERE loan_status NOT IN ({nonterminal})) "
+                         f"FROM '{(d.DATA / f'{name}.parquet').as_posix()}'").fetchone()[0]
         assert got == n, name
 
 
