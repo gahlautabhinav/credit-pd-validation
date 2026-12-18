@@ -140,7 +140,7 @@ All six targets pass for both models. On validation the scorecard had missed T1 
 
 | Grade | n | Observed | Scorecard | GBM |
 |---|---:|---:|---:|---:|
-| A | 70,100 | 5.4% | 7.8% | 7.0% |
+| A | 70,100 | 5.4% | 7.7% | 7.0% |
 | B | 91,645 | 11.9% | 12.6% | 12.1% |
 | C | 77,348 | 19.4% | 16.7% | 17.2% |
 | D | 32,668 | 26.2% | 19.2% | 21.3% |
