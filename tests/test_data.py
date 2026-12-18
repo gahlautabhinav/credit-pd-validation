@@ -152,3 +152,26 @@ def test_realised_n_matches_preregistration():
     for name, n in d.PINNED_N.items():
         got = duckdb.sql(f"SELECT count(bad) FROM '{(d.DATA / f'{name}.parquet').as_posix()}'").fetchone()[0]
         assert got == n, name
+
+
+def test_test_read_refusals():
+    ok = dict(reads=[], post_hoc=False, purpose="the read", git_rc=0, git_status="")
+    assert d.test_read_refusal(**ok) is None
+    assert "git status failed" in d.test_read_refusal(**{**ok, "git_rc": 128})
+    assert "dirty" in d.test_read_refusal(**{**ok, "git_status": " M x.py"})
+    assert "purpose" in d.test_read_refusal(**{**ok, "purpose": ""})
+    assert "cannot be post hoc" in d.test_read_refusal(**{**ok, "post_hoc": True})
+    first = ["2027-01-01T00:00:00Z | abc1234 | the read"]
+    assert "already happened" in d.test_read_refusal(**{**ok, "reads": first})
+    assert d.test_read_refusal(**{**ok, "reads": first, "post_hoc": True}) is None
+
+
+def test_logged_reads_utf8(tmp_path):
+    log = tmp_path / "log"
+    log.write_text("# header\n", encoding="utf-8")
+    assert d.logged_reads(log) == []
+    df_dir = tmp_path / "x"
+    df_dir.mkdir()
+    duckdb.sql(f"COPY (SELECT 1 AS a) TO '{(df_dir / 'test.parquet').as_posix()}' (FORMAT parquet)")
+    d.load_split("test", purpose="AUC ≥ 0.66 → read", data=df_dir, log=log)
+    assert d.logged_reads(log)[0].endswith("AUC ≥ 0.66 → read")

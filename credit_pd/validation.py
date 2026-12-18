@@ -38,11 +38,8 @@ SUB_GRADES = [g + str(i) for g in "ABCDEFG" for i in range(1, 6)]
 
 
 def sub_grade_rank(sub_grade: pd.Series) -> np.ndarray:
-    """A1 = 1 ... G5 = 35 (§9 T3)."""
-    r = sub_grade.map({s: i + 1 for i, s in enumerate(SUB_GRADES)})
-    if r.isna().any():
-        raise ValueError(f"unknown sub_grade values: {sorted(sub_grade[r.isna()].unique())}")
-    return r.to_numpy(float)
+    """A1 = 1 ... G5 = 35 (§9 T3). Unknown or missing values are NaN; the benchmark AUC skips them and counts them."""
+    return sub_grade.map({s: i + 1 for i, s in enumerate(SUB_GRADES)}).to_numpy(float)
 
 
 def calibration_deciles(y, p, groups: int = 10) -> pd.DataFrame:
@@ -64,11 +61,14 @@ def t4(table: pd.DataFrame, y, p) -> dict:
             "pass": bool(ok >= 8 and 0.90 <= overall <= 1.10)}
 
 
-def hosmer_lemeshow(y, p, groups: int = 10) -> dict:
+def hosmer_lemeshow(y, p, groups: int = 10, df: int | None = None) -> dict:
+    """HL statistic. On an independent (out-of-time) sample the reference is chi-squared with `groups` df
+    (Hosmer & Lemeshow, external validation); on the development sample it is groups - 2 (amendment A3)."""
     t = calibration_deciles(y, p, groups)
     e = t.n * t.mean_pd
     stat = float((((t.defaults - e) ** 2) / (e * (1 - t.mean_pd))).sum())
-    return {"hl_stat": stat, "hl_p": float(chi2.sf(stat, groups - 2))}
+    df = groups if df is None else df
+    return {"hl_stat": stat, "hl_df": df, "hl_p": float(chi2.sf(stat, df))}
 
 
 def brier(y, p) -> dict:
@@ -98,13 +98,15 @@ def numeric_bins(x, edges) -> np.ndarray:
     return np.where(np.isnan(x), len(edges) + 1, np.searchsorted(edges, x, side="left"))
 
 
-def psi_numeric(base, other) -> float:
-    edges = decile_edges(base)
+def psi_numeric(base, other, edges=None) -> float:
+    """PSI on decile bins plus a missing bin. `edges` defaults to the base sample's deciles; §10 passes train deciles."""
+    edges = decile_edges(base) if edges is None else edges
     return psi_from_bins(numeric_bins(base, edges), numeric_bins(other, edges), len(edges) + 2)
 
 
-def psi_categorical(base: pd.Series, other: pd.Series) -> float:
-    levels = {v: i for i, v in enumerate(sorted(base.astype(str).unique()))}
+def psi_categorical(base: pd.Series, other: pd.Series, levels=None) -> float:
+    """PSI over category levels (default: the base sample's; §10 passes train's); unseen levels share one bucket."""
+    levels = {v: i for i, v in enumerate(sorted(base.astype(str).unique() if levels is None else levels))}
     code = lambda s: s.astype(str).map(levels).fillna(len(levels)).astype(int).to_numpy()  # noqa: E731
     return psi_from_bins(code(base), code(other), len(levels) + 1)
 
@@ -152,3 +154,49 @@ def segment_table(df: pd.DataFrame, y, preds: dict, train_purpose_top5, min_bads
             row["t6_applies"] = row["bads"] >= min_bads
             rows.append(row)
     return pd.DataFrame(rows)
+
+
+def evaluate(y, P: dict, P_raw: dict, sub_grade: pd.Series, grade: pd.Series, seg_df: pd.DataFrame, top5,
+             boot: int = BOOT_N) -> tuple[dict, dict]:
+    """Every label-dependent §9/§11 output for one label definition (primary or §2 sensitivity view).
+
+    y: 0/1 labels of the evaluated loans; P / P_raw: recalibrated / as-fitted PD per model, aligned with y;
+    sub_grade, grade, seg_df: the same loans' benchmark and segment columns. Returns (summary, tables).
+    """
+    y = np.asarray(y, int)
+    S, T = {}, {}
+    rank = sub_grade_rank(sub_grade.reset_index(drop=True))
+    ok = ~np.isnan(rank)
+    disc = pd.DataFrame([{"model": k, **discrimination(y, p)} for k, p in P.items()]
+                        + [{"model": "LC sub_grade", **discrimination(y[ok], rank[ok])}])
+    T["discrimination"] = disc
+    A = dict(zip(disc.model, disc.auc))
+    sg = A["LC sub_grade"]
+    S["n"], S["n_bad"], S["observed_dr"] = int(len(y)), int(y.sum()), float(y.mean())
+    S["T1"] = {"scorecard_auc": A["scorecard"], "gbm_auc": A["gbm"], "floors": dict(T1_FLOORS),
+               "pass": {k: A[k] >= T1_FLOORS[k] for k in P}}
+    S["T2"] = paired_bootstrap_auc_diff(y, P["gbm"], P["scorecard"], n=boot)
+    S["T2"]["pass"] = S["T2"]["diff"] >= 0
+    S["T3"] = {"sub_grade_auc": sg, "sub_grade_unknown": int((~ok).sum()),
+               "pass": {k: A[k] >= sg - 0.02 for k in P}}
+    S["T4"], S["calibration_as_fitted"], S["hl"], S["brier"] = {}, {}, {}, {}
+    for k in P:
+        for kind, p in (("recalibrated", P[k]), ("as_fitted", P_raw[k])):
+            T[f"calibration_{k}_{kind}"] = calibration_deciles(y, p)
+        S["T4"][k] = t4(T[f"calibration_{k}_recalibrated"], y, P[k])
+        S["calibration_as_fitted"][k] = t4(T[f"calibration_{k}_as_fitted"], y, P_raw[k])
+        S["hl"][k] = hosmer_lemeshow(y, P[k])
+        S["brier"][k] = brier(y, P[k])
+    T["by_grade"] = (pd.DataFrame({"grade": grade.to_numpy(), "y": y, **{f"pd_{k}": p for k, p in P.items()}})
+                     .groupby("grade").agg(n=("y", "size"), observed_dr=("y", "mean"),
+                                           **{f"mean_pd_{k}": (f"pd_{k}", "mean") for k in P}).reset_index())
+    seg = segment_table(seg_df.reset_index(drop=True), y, P, top5)
+    T["segments"] = seg
+    applies = seg[seg.t6_applies]
+    S["T6"] = {"levels_tested": int(len(applies)),
+               "pass": {k: bool((applies[f"auc_{k}"] >= 0.60).all()) for k in P},
+               "min_auc": {k: float(applies[f"auc_{k}"].min()) if len(applies) else None for k in P}}
+    return S, T
+
+
+T1_FLOORS = {"scorecard": 0.66, "gbm": 0.67}

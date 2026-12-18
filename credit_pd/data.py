@@ -95,7 +95,7 @@ def load_split(name: str, purpose: str | None = None, data: Path = DATA, log: Pa
     df = duckdb.read_parquet(str(data / f"{name}.parquet")).df()
     if name == "test":  # logged only after a successful read; uncommitted code is marked -dirty
         commit = subprocess.run(["git", "describe", "--always", "--dirty"], capture_output=True, text=True, cwd=ROOT).stdout.strip()
-        with open(log, "a") as f:
+        with open(log, "a", encoding="utf-8") as f:
             f.write(f"{dt.datetime.now(dt.timezone.utc):%Y-%m-%dT%H:%M:%SZ} | {commit or 'no-git'} | {purpose}\n")
     return df
 
@@ -104,3 +104,22 @@ def feature_matrix(df: pd.DataFrame, cols=FEATURES) -> pd.DataFrame:
     """The only way to build a PD feature matrix: every column must pass the leakage allowlist."""
     assert_pd_safe(cols)
     return df[list(cols)]
+
+
+def logged_reads(log: Path = TEST_LOG) -> list[str]:
+    return [line for line in log.read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")]
+
+
+def test_read_refusal(reads: list[str], post_hoc: bool, purpose: str, git_rc: int, git_status: str) -> str | None:
+    """Why a test read must not happen now, or None if it may (§13). Checked before anything touches the test split."""
+    if git_rc != 0:
+        return "git status failed: cannot prove the tree is clean"
+    if git_status.strip():
+        return "the git tree is dirty: commit everything first, so the log names the code that ran"
+    if not purpose:
+        return "a purpose is required for the test read"
+    if post_hoc and not reads:
+        return "no pre-registered read yet: the first read cannot be post hoc"
+    if reads and not post_hoc:
+        return f"the pre-registered read already happened ({reads[0]}); a further read needs --post-hoc"
+    return None

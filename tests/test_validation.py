@@ -28,8 +28,7 @@ def test_paired_bootstrap_reproducible_and_brackets():
 
 def test_sub_grade_rank():
     assert v.sub_grade_rank(pd.Series(["A1", "A5", "B1", "G5"])).tolist() == [1, 5, 6, 35]
-    with pytest.raises(ValueError):
-        v.sub_grade_rank(pd.Series(["H1"]))
+    assert np.isnan(v.sub_grade_rank(pd.Series(["H1", None]))).all()   # skipped by the benchmark, counted
 
 
 def test_calibration_and_t4():
@@ -126,3 +125,58 @@ def test_ecl_frame_and_summary():
     t = ecl.summarise(e)
     assert t["pd_x1.5_uplift_pct"].iloc[0] == pytest.approx(50)
     assert t["lgd_+10pp_uplift_pct"].iloc[0] == pytest.approx(100 * (0.95 / 0.85 - 1))
+
+
+def _eval_frame(n=6000, seed=7):
+    rng = np.random.default_rng(seed)
+    risk = rng.normal(size=n)
+    pdv = 1 / (1 + np.exp(-(-1.8 + risk)))
+    status = np.where(rng.uniform(size=n) < pdv, "Charged Off", "Fully Paid").astype(object)
+    late = rng.uniform(size=n) < 0.03
+    status[late] = rng.choice(["Late (31-120 days)", "Current", "In Grace Period"], size=late.sum())
+    df = pd.DataFrame({
+        "loan_status": status,
+        "bad": pd.Series(status).map({"Charged Off": 1.0, "Fully Paid": 0.0}),
+        "bad_sens": pd.Series(status).map({"Charged Off": 1.0, "Fully Paid": 0.0, "Late (31-120 days)": 1.0}),
+        "sub_grade": rng.choice(v.SUB_GRADES + ["Z9"], size=n), "grade": rng.choice(list("ABC"), size=n),
+        "purpose": rng.choice(["debt_consolidation", "credit_card", "car"], size=n),
+        "home_ownership": rng.choice(["RENT", "MORTGAGE", "ANY"], size=n),
+        "fico_range_low": rng.choice([670.0, 690.0, 760.0], size=n),
+        "issue_m": pd.to_datetime(rng.choice(["2015-02-01", "2015-08-01"], size=n)),
+        "loan_amnt": rng.choice([5000.0, 15000.0], size=n), "verification_status": rng.choice(["Verified", "Not Verified"], size=n)})
+    return df, {"scorecard": pdv * 0.9, "gbm": pdv}
+
+
+def test_evaluate_partial_labels_and_sensitivity_view():
+    df, P = _eval_frame()
+    for col in ("bad", "bad_sens"):
+        m = df[col].notna().to_numpy()
+        assert not m.all()                                         # NaN labels present, as in test
+        S, T = v.evaluate(df[col][m].astype(int).to_numpy(), {k: p[m] for k, p in P.items()},
+                          {k: p[m] for k, p in P.items()}, df.sub_grade[m], df.grade[m], df[m],
+                          ["debt_consolidation"], boot=50)
+        assert S["n"] == int(m.sum()) and S["T3"]["sub_grade_unknown"] > 0
+        assert S["T2"]["diff"] == pytest.approx(0, abs=1e-12)     # same ranking -> no AUC gap
+        assert set(T) >= {"discrimination", "segments", "by_grade", "calibration_gbm_recalibrated"}
+        assert S["hl"]["gbm"]["hl_df"] == 10
+    sens_n = int(df.bad_sens.notna().sum())
+    assert sens_n > int(df.bad.notna().sum())                     # Late (31-120) added as bad
+
+
+def test_psi_uses_given_edges_and_levels():
+    rng = np.random.default_rng(8)
+    train, val, test = rng.normal(0, 1, 50_000), rng.normal(0.5, 1, 50_000), rng.normal(0.5, 1, 50_000)
+    edges = v.decile_edges(train)
+    assert v.psi_numeric(val, test, edges) < 0.01                   # same shape, judged on train bins
+    assert v.psi_numeric(val, test) < 0.01
+    lv = ["A", "B"]
+    assert v.psi_categorical(pd.Series(["A", "C"] * 50), pd.Series(["A", "C"] * 50), lv) == pytest.approx(0)
+
+
+def test_segment_table_t6_flag():
+    df, P = _eval_frame(n=20_000)
+    m = df.bad.notna().to_numpy()
+    seg = v.segment_table(df[m].reset_index(drop=True), df.bad[m].astype(int).to_numpy(),
+                          {k: p[m] for k, p in P.items()}, ["debt_consolidation"], min_bads=500)
+    assert (seg.t6_applies == (seg.bads >= 500)).all()
+    assert set(seg.segment) == {"purpose", "home_ownership", "fico_band", "issue_quarter", "loan_amount_band", "verification_status"}
