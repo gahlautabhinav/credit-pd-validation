@@ -18,18 +18,21 @@ RES = ROOT / "results"
 MARK = re.compile(r"<!-- m:(\w+) -->.*?<!-- /m -->", re.S)
 
 
-def _md_rows(path: Path, first_cells: int) -> dict:
-    """Rows of every markdown table in `path`, keyed by the tuple of their first `first_cells` cells."""
-    rows = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if line.startswith("|") and len(cells) > first_cells and not set(cells[0]) <= set(":-"):
-            rows.setdefault(tuple(cells[:first_cells]), cells[first_cells:])   # first table wins
-    return rows
+def md_table(path: Path, heading: str) -> pd.DataFrame:
+    """The first markdown table after the line `heading`, as strings keyed by its header row."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    rows = []
+    for line in lines[lines.index(heading) + 1:]:
+        if line.startswith("|"):
+            rows.append([c.strip() for c in line.strip().strip("|").split("|")])
+        elif rows:
+            break
+    return pd.DataFrame([r for r in rows[2:]], columns=rows[0])   # rows[1] is the |---| separator
 
 
-def collect() -> dict:
-    S = json.loads((RES / "test" / "summary.json").read_text(encoding="utf-8"))
+def collect(S: dict | None = None) -> dict:
+    if S is None:
+        S = json.loads((RES / "test" / "summary.json").read_text(encoding="utf-8"))
     P, Q = S["primary"], S["sensitivity"]
     yn = lambda b: "PASS" if b else "MISS"
     f4, pct = (lambda x: f"{x:.4f}"), (lambda x: f"{100 * x:.1f}%")
@@ -61,7 +64,7 @@ def collect() -> dict:
     m["t2_v"] = yn(P["T2"]["pass"])
     m["sub_grade"] = f4(P["T3"]["sub_grade_auc"])
     m["sc_gap_sub_grade"] = f"{P['T3']['sub_grade_auc'] - P['T1']['scorecard_auc']:.3f}"
-    m["t1_sc_margin"] = f"{P['T1']['scorecard_auc'] - 0.66:.3f}"
+    m["t1_sc_margin"] = f"{P['T1']['scorecard_auc'] - P['T1']['floors']['scorecard']:.3f}"
     m["t6_levels"] = str(P["T6"]["levels_tested"])
     m["sens_v"] = "PASS" if all(all(Q[t]["pass"].values()) for t in ("T1", "T3", "T6")) and Q["T2"]["pass"] \
         and all(Q["T4"][k]["pass"] for k in ("scorecard", "gbm")) else "MISS on at least one"
@@ -79,15 +82,18 @@ def collect() -> dict:
     psi = pd.read_csv(RES / "test" / "psi.csv")
     top = psi[(psi.base == "train") & ~psi.what.str.startswith("score:")].sort_values("psi").iloc[-1]
     m["psi_top_feat"], m["psi_top"] = top.what.split(":")[1], f"{top.psi:.2f}"
+    dry = pd.read_csv(RES / "dryrun_val" / "psi.csv")
+    m["psi_top_2014"] = f"{dry[(dry.base == 'train') & (dry.what == top.what)].psi.item():.2f}"
 
-    dev = _md_rows(RES / "model_dev.md", 2)
+    dev = md_table(RES / "model_dev.md", "## Discrimination and level").set_index(["model", "split"])
     for k in ("scorecard", "gbm"):
         for split in ("train", "val"):
-            m[f"dev_{k}_{split}"] = f"{float(dev[(k, split)][1]):.3f}"
-    cnt = _md_rows(RES / "data_counts.md", 1)
+            m[f"dev_{k}_{split}"] = f"{float(dev.loc[(k, split), 'auc']):.3f}"
+    cnt = md_table(RES / "data_counts.md", "## Per split").set_index("split")
+    assert list(cnt.index) == ["train", "val", "test"], cnt.index
     for split in ("train", "val", "test"):
-        m[f"n_{split}"] = f"{int(cnt[(split,)][2]):,}"
-    m["n_nonterminal"] = f"{int(cnt[('test',)][1]):,}"
+        m[f"n_{split}"] = f"{int(cnt.loc[split, 'n_labelled']):,}"
+    m["n_nonterminal"] = f"{int(cnt.loc['test', 'n_excluded_nonterminal']):,}"
     return m
 
 

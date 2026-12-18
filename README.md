@@ -34,12 +34,11 @@ Every number between `<!-- m:… -->` markers in this file is written by `script
 
 **More results:**
 - **Sensitivity view** (loans 31–120 days late at the snapshot counted as bad): AUC <!-- m:sens_scorecard -->0.6647<!-- /m --> / <!-- m:sens_gbm -->0.6865<!-- /m -->. T1–T4 and T6: <!-- m:sens_v -->PASS<!-- /m -->. Only <!-- m:n_nonterminal -->147<!-- /m --> test loans were still unresolved.
-- **Stability.** Score PSI from validation to test is <!-- m:psi_val_scorecard -->0.0010<!-- /m --> / <!-- m:psi_val_gbm -->0.0013<!-- /m -->. The largest feature shift against train is `<!-- m:psi_top_feat -->initial_list_status<!-- /m -->` at PSI <!-- m:psi_top -->0.41<!-- /m -->, a change in LendingClub's programme mix between 2013 and 2014.
+- **Stability.** Score PSI from validation to test is <!-- m:psi_val_scorecard -->0.0010<!-- /m --> / <!-- m:psi_val_gbm -->0.0013<!-- /m -->. The largest feature shift against train is `<!-- m:psi_top_feat -->initial_list_status<!-- /m -->` at PSI <!-- m:psi_top -->0.41<!-- /m -->, up from <!-- m:psi_top_2014 -->0.18<!-- /m --> for 2014 (validation dry run). The drift from 2013 builds up year by year.
 - **Level drift.** Fitted on 2013, the models under-predict 2015, with as-fitted O/E of <!-- m:t4af_scorecard -->1.156<!-- /m --> / <!-- m:t4af_gbm -->1.135<!-- /m -->. The intercept recalibration on 2014 brings that to the T4 values above.
 - **ECL illustration.** Baseline ECL is <!-- m:ecl_rate_scorecard -->2.09%<!-- /m --> / <!-- m:ecl_rate_gbm -->2.29%<!-- /m --> of EAD. Stress uplifts:
   - Vasicek 1-in-25 (Basel CRE31.16 other-retail correlation): <!-- m:up_vasicek1in25_scorecard -->+151.6%<!-- /m --> / <!-- m:up_vasicek1in25_gbm -->+140.4%<!-- /m -->;
-  - PD × 1.5: <!-- m:up_pdx15_scorecard -->+50.0%<!-- /m -->;
-  - LGD + 10 pp: <!-- m:up_lgd10pp_scorecard -->+11.3%<!-- /m -->.
+  - PD × 1.5: <!-- m:up_pdx15_scorecard -->+50.0%<!-- /m --> and LGD + 10 pp: <!-- m:up_lgd10pp_scorecard -->+11.3%<!-- /m --> (linear by construction, so these are mechanical checks rather than findings).
 
 The full write-up is in [`docs/validation_report.md`](docs/validation_report.md). It covers:
 - scope, data and conceptual soundness;
@@ -49,7 +48,7 @@ The full write-up is in [`docs/validation_report.md`](docs/validation_report.md)
 
 ## Disclosures
 
-- **The GBM overfits in development.** Train AUC is <!-- m:dev_gbm_train -->0.779<!-- /m -->, against <!-- m:dev_gbm_val -->0.684<!-- /m --> on validation. Its out-of-time AUC is no worse than its validation AUC, so ranking on new vintages is not hurt.
+- **The GBM overfits in development.** Train AUC is <!-- m:dev_gbm_train -->0.779<!-- /m -->, against <!-- m:dev_gbm_val -->0.684<!-- /m --> on validation. Its out-of-time AUC (<!-- m:t1_gbm -->0.6866<!-- /m -->) is no worse than its validation AUC, which suggests the overfitting does not hurt ranking on new vintages.
 - **Hosmer–Lemeshow rejects both models.** p ≈ <!-- m:hl_p_scorecard -->1e-97<!-- /m --> / <!-- m:hl_p_gbm -->9e-90<!-- /m -->. At this sample size it rejects almost any deviation, so it is reported but not targeted. The pre-registered calibration test is the T4 tolerance band. Brier skill is <!-- m:bss_scorecard -->0.041<!-- /m --> / <!-- m:bss_gbm -->0.055<!-- /m -->.
 - **The ECL is an illustration.** It is not an IFRS 9 / Ind AS 109 staging model: there is no lifetime discounting and no forward-looking overlay. Nothing here claims Basel IRB compliance.
 - **Inputs to the ECL**, all from 2013 defaulters:
@@ -57,10 +56,10 @@ The full write-up is in [`docs/validation_report.md`](docs/validation_report.md)
   - CCF is <!-- m:ccf -->0.577<!-- /m -->.
   - LGD is <!-- m:lgd -->0.886<!-- /m -->, from <!-- m:n_lgd -->12,378<!-- /m --> charged-off loans.
 - **The LGD is high.** It counts only recoveries recorded in the file, at nominal value, with no discounting. The file does not show how LendingClub worked out or sold its charged-off loans, so recoveries may be partial. This has not been checked against LendingClub's disclosures.
-- **Independence.** The same author built and validated the models. Two fresh-context AI code reviews ran before the test read; the first found four major bugs in the read script, all fixed before the read. This is a self-assessment written in validation form, not an independent validation.
-- **Supervisory guidance.** Federal Reserve SR 26-2 (17 April 2026) supersedes and replaces SR 11-7. The report's mapping uses SR 11-7's validation elements and has not been checked section by section against the SR 26-2 attachment. The mapping to the RBI *Guidance on Regulatory Principles for Model Risk Management, 2026* (paragraphs 28–32) is the author's interpretation.
+- **Independence.** The same author built and validated the models. Two fresh-context AI code reviews ran before the test read; the fixes from the first are listed in commit b6d74e5 and amendment A3. This is a self-assessment written in validation form, not an independent validation.
+- **Supervisory guidance.** Federal Reserve SR 26-2 (17 April 2026) supersedes and replaces SR 11-7. The report's mapping uses SR 11-7's validation elements and has not been checked section by section against the SR 26-2 attachment. The mapping to the RBI *Guidance on Regulatory Principles for Model Risk Management, 2026* (paragraphs 7(8), 28–30 and 32) is the author's interpretation.
 - **Reproducibility of the test results.** The test read was not re-run, because a second run would be a second test read. Reproducibility rests on two things:
-  - the model fit is byte-identical on refit (checked in P2);
+  - on refit in P2 (commit 423515a), the GBM was byte-identical and the scorecard's features, bins, coefficients and recalibration were identical;
   - scoring is deterministic with fixed seeds.
 - **Data.** LendingClub accepted loans 2007–2018, from a Kaggle mirror. Raw data is never committed. The licence and provenance caveats are in [`docs/data_card.md`](docs/data_card.md).
 
@@ -86,6 +85,9 @@ The full write-up is in [`docs/validation_report.md`](docs/validation_report.md)
 | `scripts/` | Fetch, build, fit, the single read, README rendering |
 | `models/` | Frozen model parameters (no loan-level data) |
 | `results/` | Development figures, the validation dry run, the out-of-time results, the test-read log |
+| `tests/` | Leakage, data-build, model, validation and README-drift tests (synthetic fixtures; CI needs no data) |
+| `data/` | Column list and raw-file checksums only; the data itself is fetched, never committed |
+| `research/notes/` | Cited notes behind the targets and the supervisory-guidance mapping |
 
 ## Amendments to the pre-registration
 
@@ -94,6 +96,8 @@ The full write-up is in [`docs/validation_report.md`](docs/validation_report.md)
 - A3 (2026-12-18): the Hosmer–Lemeshow degrees of freedom on the out-of-time sample, the Brier-skill reference, unknown sub_grades in the benchmark, and the scope of the sensitivity view. These cover reported-only metrics; no pass/miss condition is affected.
 
 ## Reproduce
+
+Paths below are for Windows; on Linux or macOS use `.venv/bin/python`.
 
 ```bash
 py -3.10 -m venv .venv

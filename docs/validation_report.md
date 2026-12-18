@@ -159,16 +159,16 @@ The models' PD range is compressed: they over-predict grade A and under-predict 
 
 Bins are train deciles, with Lewis (1994) bands: below 0.1 stable, 0.1–0.25 monitor, 0.25 or more a significant shift. These bands are a convention, not a regulatory threshold.
 
-Feature PSI of 0.1 or more against train (no feature reaches 0.1 against validation):
+Feature PSI of 0.1 or more for 2015 against train. The 2014 column comes from the validation dry run (`results/dryrun_val/psi.csv`), on the same train-decile bins:
 
-| Feature | Used by | PSI vs train | Band | PSI vs validation |
-|---|---|---:|---|---:|
-| initial_list_status | GBM | 0.4125 | significant shift | 0.049 |
-| verification_status | GBM | 0.2226 | monitor | 0.023 |
-| mths_since_last_record | GBM | 0.1599 | monitor | 0.027 |
-| num_tl_120dpd_2m | GBM | 0.1551 | monitor | ≤ 0.016 |
+| Feature | Used by | 2013 → 2014 | 2013 → 2015 | Band (2015) | 2014 → 2015 |
+|---|---|---:|---:|---|---:|
+| initial_list_status | GBM | 0.177 | 0.412 | significant shift | 0.049 |
+| verification_status | GBM | 0.164 | 0.223 | monitor | 0.023 |
+| mths_since_last_record | GBM | 0.111 | 0.160 | monitor | 0.027 |
+| num_tl_120dpd_2m | GBM | 0.112 | 0.155 | monitor | ≤ 0.016 |
 
-All 16 scorecard features stay below 0.06 against train. Every shift happened between 2013 and 2014, not between 2014 and 2015. The `initial_list_status` shift reflects LendingClub moving more loans into its whole-loan programme over those years. It is a change in product mix, not an error in the data.
+All 16 scorecard features stay below 0.06 against train. The four shifts were already in the monitor band by 2014, and each grew further in 2015. Each year-on-year step is small (no feature reaches 0.1 from 2014 to 2015), but the drift from the 2013 training base accumulates. The file has no data dictionary, so this report does not explain the business cause of the `initial_list_status` shift. It is a change in the population mix, not an error in the data.
 
 ### 4.5 Segments and sensitivity
 
@@ -233,7 +233,7 @@ Breakdowns by segment and PD decile are in `results/test/ecl_*.csv`.
 | H1 | **High** | The PD range is compressed. Both models under-predict the riskiest LendingClub grades: grade E is observed at 32.8% against 21.2% (scorecard) and 25.3% (GBM). They also over-predict grade A. | 4.3 grade table | Before any use in loss estimates: recalibrate on a grade-stratified basis or add the lender grade as an overlay, then retest calibration by grade. ECL for grades D–G is understated until then. |
 | M1 | Medium | The default rate drifts upward across vintages: as-fitted O/E is 1.16 / 1.14 on 2015. The 2014 recalibration leaves O/E at 1.09 / 1.08, close to the 1.10 tolerance. | 4.3 | Recalibrate the intercept at least once a year on the latest matured vintage; set a monitoring trigger at O/E outside [0.95, 1.05]. |
 | M2 | Medium | The scorecard is weaker than the lender's own sub_grade (0.6649 against 0.6786) and passes T1 by only 0.005. | 4.1, 4.2 | Use the scorecard for explanation and challenge, and the GBM for ranking. Revisit the feature set once 2015+ bureau fields can be used. |
-| M3 | Medium | `initial_list_status` shows a significant shift (PSI 0.41 against train); `verification_status` is in the monitor band (0.22). Both are GBM inputs. | 4.4 | Monitor feature PSI quarterly. Run a model with `initial_list_status` removed to confirm the GBM does not depend on the programme mix. |
+| M3 | Medium | `initial_list_status` shows a significant shift (PSI 0.41 against train); `verification_status` is in the monitor band (0.22). Both are GBM inputs. | 4.4 | Monitor feature PSI quarterly. Run a model with `initial_list_status` removed to confirm the GBM does not depend on that mix. |
 | L1 | Low | The GBM overfits in development (train AUC 0.779 against 0.684 on validation and 0.687 out of time). | 3 | Ranking on later vintages is unaffected. Next time, tighten regularisation in the search space. |
 | L2 | Low | HL and the per-decile binomial tests reject at n = 283k. | 4.3 | No action. These are reported only; the T4 tolerance is the pre-registered test. |
 | L3 | Low | The ECL rests on single pooled CCF and LGD values and one 12-month timing ratio. | 5, 6 | Use a segmented LGD and a 12-month PD from a hazard model if the ECL is extended. |
