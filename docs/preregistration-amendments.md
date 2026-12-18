@@ -36,3 +36,14 @@ These are choices the §6 text leaves open. They are recorded before the single 
 6. **Points after recalibration.** Points use the as-fitted logit, so 600 points means 50:1 odds on the 2013 fit. After the validation intercept shift (+0.0685), the calibrated odds at 600 points are slightly lower. Ranking and PSI are unaffected.
 
 **Effect on results:** none on the frozen scorecard's features, bins, coefficients or IV-based selection, and none on the GBM, which is byte-identical. No outcome from the test split had been read when this was written.
+
+## A3 — 2026-12-18: reported-only calibration metrics and the grade benchmark (clarification, before the test read)
+
+These are choices §9 leaves open, recorded before the single test read. None of them affects a pass/miss condition.
+
+1. **Hosmer–Lemeshow degrees of freedom.** On the out-of-time test, an independent sample, the statistic is referred to χ² with g = 10 degrees of freedom. This is Hosmer and Lemeshow's convention for external validation. The g − 2 = 8 convention applies only to the development sample. HL is reported, not targeted.
+2. **Brier skill reference.** The "base-rate forecast" is the evaluated sample's own observed default rate (the standard climatological reference). BSS is reported, not targeted.
+3. **LendingClub sub_grade outside A1–G5.** Such values, or missing ones, are left out of the sub_grade benchmark AUC only, and their count is reported. T3 compares each model's AUC on all labelled loans against the benchmark AUC on the loans that have a valid sub_grade.
+4. **Sensitivity view scope.** As §9 says, "every metric" is recomputed under the §2 sensitivity label: T1–T4 and T6, the calibration tables, HL, Brier and the segments. Only PSI and ECL are left out: neither uses labels, so they are the same under both views.
+
+**Effect on results:** none. No outcome from the test split had been read. The review that prompted A3 also moved the validation-vs-test PSI onto train-decile bins and train category levels, as §10 already required. That is a code fix to match the spec, not an amendment.
