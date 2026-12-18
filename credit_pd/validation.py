@@ -194,7 +194,7 @@ def evaluate(y, P: dict, P_raw: dict, sub_grade: pd.Series, grade: pd.Series, se
     T["segments"] = seg
     applies = seg[seg.t6_applies]
     S["T6"] = {"levels_tested": int(len(applies)),
-               "pass": {k: bool((applies[f"auc_{k}"] >= 0.60).all()) for k in P},
+               "pass": {k: bool(len(applies) > 0 and (applies[f"auc_{k}"] >= 0.60).all()) for k in P},
                "min_auc": {k: float(applies[f"auc_{k}"].min()) if len(applies) else None for k in P}}
     return S, T
 
